@@ -1,4 +1,7 @@
 deps/3rd/*
+deps/
+cmake-3.24.0-linux-x86_64/
+cmake-3.24.0-linux-x86_64.sh
 .vscode
 !.vscode/tasks.json
 !.vscode/launch.json
