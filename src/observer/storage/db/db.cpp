@@ -187,32 +187,36 @@ RC Db::create_table(const char *table_name, span<const AttrInfoSqlNode> attribut
 
 RC Db::drop_table(const char *table_name)
 {
-  // [步骤1] 检查表是否存在
-  auto iter = opened_tables_.find(table_name);
-  if (iter == opened_tables_.end()) {
-    LOG_WARN("Table does not exist. table=%s", table_name);
+  // 1. 检查表是否存在
+  Table *table = find_table(table_name);
+  if (table == nullptr) {
+    LOG_WARN("No such table: %s", table_name);
     return RC::SCHEMA_TABLE_NOT_EXIST;
   }
 
-  // [步骤2] 获取表对象
-  Table *table = iter->second;
+  // 2. 关闭表，刷新数据到磁盘
+  RC rc = table->sync();
+  if (rc != RC::SUCCESS) {
+    LOG_WARN("Failed to sync table before drop: %s", table_name);
+    return rc;
+  }
 
-  // [步骤3] 从打开的表列表中移除
-  opened_tables_.erase(iter);
-
-  // [步骤4] 删除表对象（会触发Table的析构函数）
+  // 3. 从内存中移除
+  opened_tables_.erase(table_name);
   delete table;
 
-  // [步骤5] 删除表的元数据文件
-  string table_meta_path = table_meta_file(path_.c_str(), table_name);
-  if (filesystem::exists(table_meta_path)) {
-    error_code ec;
-    filesystem::remove(table_meta_path, ec);
-    if (ec) {
-      LOG_ERROR("Failed to remove table meta file. table=%s, file=%s, error=%s",
-                table_name, table_meta_path.c_str(), ec.message().c_str());
-      return RC::IOERR_DELETE;
-    }
+  // 4. 删除表的元数据文件
+  std::string meta_file = table_meta_file(path_.c_str(), table_name);
+  if (::unlink(meta_file.c_str()) != 0) {
+    LOG_WARN("Failed to delete table meta file: %s, errno=%d", meta_file.c_str(), errno);
+    return RC::IOERR_ACCESS;
+  }
+
+  // 5. 删除表的数据文件
+  std::string data_file = table_data_file(path_.c_str(), table_name);
+  if (::unlink(data_file.c_str()) != 0) {
+    LOG_WARN("Failed to delete table data file: %s, errno=%d", data_file.c_str(), errno);
+    return RC::IOERR_ACCESS;
   }
 
   LOG_INFO("Successfully dropped table: %s", table_name);
