@@ -204,7 +204,7 @@ RC Table::destroy(const char *dir)
       // 如果文件本来就不存在(ENOENT),这不算错误,继续执行
       if (errno != ENOENT) {
         LOG_ERROR("Failed to delete index file, path=%s, errno=%d", idx_file_path.c_str(), errno);
-        return RC::GENERIC_ERROR;
+        return RC::IOERR_ACCESS;  // 改这里
       }
     }
   }
@@ -214,7 +214,7 @@ RC Table::destroy(const char *dir)
   std::string meta_path = table_meta_file(dir, name());
   if (unlink(meta_path.c_str()) != 0) {
     LOG_ERROR("Failed to delete table metadata file, path=%s, errno=%d", meta_path.c_str(), errno);
-    return RC::GENERIC_ERROR;
+    return RC::IOERR_ACCESS;  // 改这里
   }
 
   // ==================== 第四步:删除表的数据文件 ====================
@@ -222,7 +222,7 @@ RC Table::destroy(const char *dir)
   std::string data_path = table_data_file(dir, name());
   if (unlink(data_path.c_str()) != 0) {
     LOG_ERROR("Failed to delete table data file, path=%s, errno=%d", data_path.c_str(), errno);
-    return RC::GENERIC_ERROR;
+    return RC::IOERR_ACCESS;  // 改这里
   }
 
   // ==================== 第五步:删除大对象文件(可选) ====================
@@ -232,7 +232,7 @@ RC Table::destroy(const char *dir)
   if (unlink(lob_path.c_str()) != 0) {
     if (errno != ENOENT) {  // ENOENT = 文件不存在
       LOG_ERROR("Failed to delete lob file, path=%s, errno=%d", lob_path.c_str(), errno);
-      return RC::GENERIC_ERROR;
+      return RC::IOERR_ACCESS;  // 改这里
     }
     // 如果是文件不存在,不算错误,继续执行
   }
