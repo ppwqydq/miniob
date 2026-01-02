@@ -63,6 +63,13 @@ public:
       StorageEngine storage_engine);
 
   /**
+   * @brief 删除表及其所有相关文件
+   * @param db_path 数据库路径
+   * @return RC 操作结果
+   */
+  RC drop(const char *db_path);
+
+  /**
    * 打开一个表
    * @param meta_file 保存表元数据的文件完整路径
    * @param base_dir 表所在的文件夹，表记录数据文件、索引数据文件存放位置
