@@ -63,11 +63,11 @@ public:
       StorageEngine storage_engine);
 
   /**
-   * @brief 删除表及其所有相关文件
-   * @param db_path 数据库路径
-   * @return RC 操作结果
+   * @brief 销毁表并清理所有相关资源
+   * @param dir 数据库目录路径
+   * @return RC 返回操作结果码
    */
-  RC drop(const char *db_path);
+  RC destroy(const char *dir);
 
   /**
    * 打开一个表

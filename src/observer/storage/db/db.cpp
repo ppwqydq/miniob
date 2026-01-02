@@ -187,24 +187,37 @@ RC Db::create_table(const char *table_name, span<const AttrInfoSqlNode> attribut
 
 RC Db::drop_table(const char *table_name)
 {
-  RC     rc    = RC::SUCCESS;
-  Table *table = nullptr;
-  auto   it    = opened_tables_.find(table_name);
-
-  if (it == opened_tables_.end()) {
-    LOG_WARN("table : %s not exist", table_name);
-    rc = RC::SCHEMA_TABLE_NOT_EXIST;
-  } else if ((table = it->second) == nullptr) {
-    LOG_WARN("table : %s not exist", table_name);
-    rc = RC::SCHEMA_TABLE_NOT_EXIST;
-  } else if ((rc = table->drop(path_.c_str())) != RC::SUCCESS) {
-    LOG_WARN("table drop file,errno: %s", strrc(rc));
-  } else {
-    opened_tables_.erase(it);
-    delete table;
+  // ==================== 第一步:检查表是否存在 ====================
+  // opened_tables_ 是一个 map,存储了所有已打开的表
+  // key 是表名,value 是 Table* 指针
+  auto iter = opened_tables_.find(table_name);
+  if (iter == opened_tables_.end()) {
+    // 在 map 中找不到,说明表不存在或没有打开
+    LOG_WARN("Table not found or not opened, name=%s", table_name);
+    return RC::SCHEMA_TABLE_NOT_EXIST;
   }
 
-  return rc;
+  // ==================== 第二步:获取表对象 ====================
+  Table *target_table = iter->second;  // second 就是 map 中的 value,也就是 Table*
+
+  // ==================== 第三步:调用表的销毁方法 ====================
+  // 这会删除表的所有文件(索引、元数据、数据、LOB)
+  RC rc = target_table->destroy(path_.c_str());
+  if (rc != RC::SUCCESS) {
+    LOG_WARN("Failed to destroy table, name=%s, error=%s", table_name, strrc(rc));
+    return rc;
+  }
+
+  // ==================== 第四步:从打开表列表中移除 ====================
+  // 文件都删除成功了,现在要把表从内存管理中移除
+  opened_tables_.erase(iter);
+
+  // ==================== 第五步:释放表对象内存 ====================
+  // Table* 是 new 出来的,用完要 delete 释放内存
+  delete target_table;
+
+  LOG_INFO("Table dropped successfully, name=%s", table_name);
+  return RC::SUCCESS;
 }
 
 Table *Db::find_table(const char *table_name) const
