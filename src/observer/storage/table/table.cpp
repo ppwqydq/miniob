@@ -183,13 +183,25 @@ RC Table::drop(const char *db_path)
     return rc;
   }
 
-  // 2. 关闭并删除 buffer pool (关键!)
-  std::string        data_file = table_data_file(db_path, name());
-  BufferPoolManager &bpm       = db_->buffer_pool_manager();
-  rc                           = bpm.close_file(data_file.c_str());
-  if (rc != RC::SUCCESS) {
-    LOG_WARN("Failed to close buffer pool for table: %s", name());
-    return rc;
+  // 2. 先关闭并删除所有索引对象(关键修改!)
+  const TableMeta &meta = table_meta();
+  for (int i = 0; i < meta.index_num(); i++) {
+    const IndexMeta *index_meta = meta.index(i);
+
+    // 关键:找到并删除索引对象
+    Index *index = find_index(index_meta->name());
+    if (index != nullptr) {
+      delete index;  // 这会关闭索引的 buffer pool
+    }
+
+    // 然后删除索引文件
+    std::string idx_file = table_index_file(db_path, name(), index_meta->name());
+    if (::unlink(idx_file.c_str()) != 0) {
+      if (errno != ENOENT) {
+        LOG_WARN("Failed to delete index file: %s, errno=%d:%s", idx_file.c_str(), errno, strerror(errno));
+        return RC::IOERR_ACCESS;
+      }
+    }
   }
 
   // 3. 删除表的元数据文件
@@ -200,25 +212,13 @@ RC Table::drop(const char *db_path)
   }
 
   // 4. 删除表的数据文件
+  std::string data_file = table_data_file(db_path, name());
   if (::unlink(data_file.c_str()) != 0) {
     LOG_WARN("Failed to delete table data file: %s, errno=%d:%s", data_file.c_str(), errno, strerror(errno));
     return RC::IOERR_ACCESS;
   }
 
-  // 5. 删除所有索引文件
-  const TableMeta &meta = table_meta();
-  for (int i = 0; i < meta.index_num(); i++) {
-    const IndexMeta *index_meta = meta.index(i);
-    std::string      idx_file   = table_index_file(db_path, name(), index_meta->name());
-    if (::unlink(idx_file.c_str()) != 0) {
-      if (errno != ENOENT) {
-        LOG_WARN("Failed to delete index file: %s, errno=%d:%s", idx_file.c_str(), errno, strerror(errno));
-        return RC::IOERR_ACCESS;
-      }
-    }
-  }
-
-  // 6. 删除 LOB 文件(如果存在)
+  // 5. 删除 LOB 文件(如果存在)
   std::string lob_file = table_lob_file(db_path, name());
   if (::unlink(lob_file.c_str()) != 0) {
     if (errno != ENOENT) {
