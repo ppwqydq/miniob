@@ -194,11 +194,18 @@ RC Db::drop_table(const char *table_name)
     return RC::SCHEMA_TABLE_NOT_EXIST;
   }
 
-  // 2. 关闭表，刷新数据到磁盘
+  // 2. 关闭表,刷新数据到磁盘
   RC rc = table->sync();
   if (rc != RC::SUCCESS) {
     LOG_WARN("Failed to sync table before drop: %s", table_name);
     return rc;
+  }
+
+  // 获取索引名列表(必须在 delete table 之前)
+  std::vector<std::string> index_names;
+  const TableMeta         &table_meta = table->table_meta();
+  for (int i = 0; i < table_meta.index_num(); i++) {
+    index_names.push_back(table_meta.index(i)->name());
   }
 
   // 3. 从内存中移除
@@ -217,6 +224,26 @@ RC Db::drop_table(const char *table_name)
   if (::unlink(data_file.c_str()) != 0) {
     LOG_WARN("Failed to delete table data file: %s, errno=%d", data_file.c_str(), errno);
     return RC::IOERR_ACCESS;
+  }
+
+  // 6. 删除所有索引文件(忽略 ENOENT)
+  for (const auto &index_name : index_names) {
+    std::string idx_file = table_index_file(path_.c_str(), table_name, index_name.c_str());
+    if (::unlink(idx_file.c_str()) != 0) {
+      if (errno != ENOENT) {
+        LOG_WARN("Failed to delete index file: %s, errno=%d", idx_file.c_str(), errno);
+        return RC::IOERR_ACCESS;
+      }
+    }
+  }
+
+  // 7. 删除 LOB 文件(如果存在)
+  std::string lob_file = table_lob_file(path_.c_str(), table_name);
+  if (::unlink(lob_file.c_str()) != 0) {
+    if (errno != ENOENT) {
+      LOG_WARN("Failed to delete table lob file: %s, errno=%d", lob_file.c_str(), errno);
+      return RC::IOERR_ACCESS;
+    }
   }
 
   LOG_INFO("Successfully dropped table: %s", table_name);
