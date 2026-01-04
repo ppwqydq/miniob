@@ -177,64 +177,65 @@ RC Table::open(Db *db, const char *meta_file, const char *base_dir)
 RC Table::destroy(const char *dir)
 {
   // ==================== 第一步:刷新内存数据到磁盘 ====================
-  // 因为可能有数据还在内存缓存中没有写入磁盘,
-  // 如果直接删文件会导致数据丢失,所以先确保所有数据都落盘
   RC rc = sync();
   if (rc != RC::SUCCESS) {
-    LOG_WARN("Failed to sync table data before destroy, table=%s", name());
+    LOG_WARN("Failed to sync table before destroy, table=%s", name());
     return rc;
   }
 
-  // ==================== 第二步:删除索引相关资源 ====================
-  // 因为索引依赖于表数据,所以要先清理索引,再删除表数据
+  // ==================== 第二步:关闭 engine，释放所有资源 ====================
+  if (engine_) {
+    engine_.reset();
+    LOG_INFO("Engine closed for table %s", name());
+  }
+
+  // ==================== 第三步:从 BufferPoolManager 关闭数据文件 ====================
+  if (db_) {
+    std::string data_file = table_data_file(dir, name());
+    rc                    = db_->buffer_pool_manager().close_file(data_file.c_str());
+    if (rc != RC::SUCCESS && rc != RC::FILE_NOT_OPENED) {
+      LOG_WARN("Failed to close buffer pool, path=%s, rc=%s", data_file.c_str(), strrc(rc));
+    }
+  }
+
+  // ==================== 第四步:删除索引文件 ====================
   const int total_indexes = table_meta_.index_num();
   for (int idx = 0; idx < total_indexes; idx++) {
-    const IndexMeta *idx_meta = table_meta_.index(idx);
+    const IndexMeta *idx_meta      = table_meta_.index(idx);
+    std::string      idx_file_path = table_index_file(dir, name(), idx_meta->name());
 
-    // 2.1 先关闭内存中的索引对象
-    // 这会释放索引占用的缓存和文件句柄
-    Index *idx_obj = find_index(idx_meta->name());
-    if (idx_obj != nullptr) {
-      delete idx_obj;  // 删除对象会自动调用析构函数清理资源
+    // 索引文件也尝试关闭
+    if (db_) {
+      db_->buffer_pool_manager().close_file(idx_file_path.c_str());
     }
 
-    // 2.2 然后删除磁盘上的索引文件
-    std::string idx_file_path = table_index_file(dir, name(), idx_meta->name());
-    if (unlink(idx_file_path.c_str()) != 0) {
-      // 如果文件本来就不存在(ENOENT),这不算错误,继续执行
-      if (errno != ENOENT) {
-        LOG_ERROR("Failed to delete index file, path=%s, errno=%d", idx_file_path.c_str(), errno);
-        return RC::IOERR_ACCESS;  // 改这里
-      }
+    if (unlink(idx_file_path.c_str()) != 0 && errno != ENOENT) {
+      LOG_WARN("Failed to delete index file, path=%s, errno=%d:%s", 
+               idx_file_path.c_str(), errno, strerror(errno));
     }
   }
 
-  // ==================== 第三步:删除表的元数据文件 ====================
-  // 就是 xxx.table 文件,里面记录了表的结构信息(字段、类型等)
+  // ==================== 第五步:删除元数据文件 ====================
   std::string meta_path = table_meta_file(dir, name());
-  if (unlink(meta_path.c_str()) != 0) {
-    LOG_ERROR("Failed to delete table metadata file, path=%s, errno=%d", meta_path.c_str(), errno);
-    return RC::IOERR_ACCESS;  // 改这里
+  if (unlink(meta_path.c_str()) != 0 && errno != ENOENT) {
+    LOG_ERROR("Failed to delete table metadata file, path=%s, errno=%d:%s", 
+              meta_path.c_str(), errno, strerror(errno));
+    return RC::IOERR_ACCESS;
   }
 
-  // ==================== 第四步:删除表的数据文件 ====================
-  // 就是 xxx.data 文件,里面存储了表的实际数据(所有行记录)
+  // ==================== 第六步:删除数据文件 ====================
   std::string data_path = table_data_file(dir, name());
-  if (unlink(data_path.c_str()) != 0) {
-    LOG_ERROR("Failed to delete table data file, path=%s, errno=%d", data_path.c_str(), errno);
-    return RC::IOERR_ACCESS;  // 改这里
+  if (unlink(data_path.c_str()) != 0 && errno != ENOENT) {
+    LOG_ERROR("Failed to delete table data file, path=%s, errno=%d:%s", 
+              data_path.c_str(), errno, strerror(errno));
+    return RC::IOERR_ACCESS;
   }
 
-  // ==================== 第五步:删除大对象文件(可选) ====================
-  // 如果表中有 TEXT/BLOB 等大字段,会单独存储在 xxx.lob 文件中
-  // 这个文件可能不存在,所以删除失败且原因是"文件不存在"时不报错
+  // ==================== 第七步:删除LOB文件 ====================
   std::string lob_path = table_lob_file(dir, name());
-  if (unlink(lob_path.c_str()) != 0) {
-    if (errno != ENOENT) {  // ENOENT = 文件不存在
-      LOG_ERROR("Failed to delete lob file, path=%s, errno=%d", lob_path.c_str(), errno);
-      return RC::IOERR_ACCESS;  // 改这里
-    }
-    // 如果是文件不存在,不算错误,继续执行
+  if (unlink(lob_path.c_str()) != 0 && errno != ENOENT) {
+    LOG_WARN("Failed to delete lob file, path=%s, errno=%d:%s", 
+             lob_path.c_str(), errno, strerror(errno));
   }
 
   LOG_INFO("Table destroyed successfully, table=%s", name());
