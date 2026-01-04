@@ -176,69 +176,94 @@ RC Table::open(Db *db, const char *meta_file, const char *base_dir)
 
 RC Table::destroy(const char *dir)
 {
-  // ==================== 第一步:刷新内存数据到磁盘 ====================
-  RC rc = sync();
-  if (rc != RC::SUCCESS) {
-    LOG_WARN("Failed to sync table before destroy, table=%s", name());
-    return rc;
-  }
+  RC rc = RC::SUCCESS;
 
-  // ==================== 第二步:关闭 engine，释放所有资源 ====================
+  // ==================== 第一步：关闭 engine 释放所有资源 ====================
+  // 这会关闭所有索引、释放所有文件句柄
   if (engine_) {
-    engine_.reset();
+    engine_.reset();  // 调用 engine 的析构函数
     LOG_INFO("Engine closed for table %s", name());
   }
 
-  // ==================== 第三步:从 BufferPoolManager 关闭数据文件 ====================
+  // ==================== 第二步：关闭 BufferPool ====================
+  // 必须在删除文件之前关闭，否则文件被占用无法删除
   if (db_) {
+    // 关闭数据文件的 BufferPool
     std::string data_file = table_data_file(dir, name());
     rc                    = db_->buffer_pool_manager().close_file(data_file.c_str());
     if (rc != RC::SUCCESS && rc != RC::FILE_NOT_OPENED) {
-      LOG_WARN("Failed to close buffer pool, path=%s, rc=%s", data_file.c_str(), strrc(rc));
+      LOG_WARN("Failed to close buffer pool for data file, path=%s, rc=%s", 
+               data_file.c_str(), strrc(rc));
+      // 不要返回错误，继续执行
+    }
+
+    // 关闭所有索引文件的 BufferPool
+    const int index_num = table_meta_.index_num();
+    for (int i = 0; i < index_num; i++) {
+      const IndexMeta *index_meta = table_meta_.index(i);
+      std::string      index_file = table_index_file(dir, name(), index_meta->name());
+      rc                          = db_->buffer_pool_manager().close_file(index_file.c_str());
+      if (rc != RC::SUCCESS && rc != RC::FILE_NOT_OPENED) {
+        LOG_WARN("Failed to close buffer pool for index file, path=%s, rc=%s", 
+                 index_file.c_str(), strrc(rc));
+      }
     }
   }
 
-  // ==================== 第四步:删除索引文件 ====================
-  const int total_indexes = table_meta_.index_num();
-  for (int idx = 0; idx < total_indexes; idx++) {
-    const IndexMeta *idx_meta      = table_meta_.index(idx);
-    std::string      idx_file_path = table_index_file(dir, name(), idx_meta->name());
+  // ==================== 第三步：删除所有索引文件 ====================
+  const int index_num = table_meta_.index_num();
+  for (int i = 0; i < index_num; i++) {
+    const IndexMeta *index_meta = table_meta_.index(i);
+    std::string      index_file = table_index_file(dir, name(), index_meta->name());
 
-    // 索引文件也尝试关闭
-    if (db_) {
-      db_->buffer_pool_manager().close_file(idx_file_path.c_str());
+    if (unlink(index_file.c_str()) != 0) {
+      if (errno != ENOENT) {  // 文件不存在不算错误
+        LOG_ERROR("Failed to remove index file, path=%s, errno=%d:%s", 
+                  index_file.c_str(), errno, strerror(errno));
+        return RC::IOERR_ACCESS;
+      }
+    } else {
+      LOG_INFO("Removed index file: %s", index_file.c_str());
     }
+  }
 
-    if (unlink(idx_file_path.c_str()) != 0 && errno != ENOENT) {
-      LOG_WARN("Failed to delete index file, path=%s, errno=%d:%s", 
-               idx_file_path.c_str(), errno, strerror(errno));
+  // ==================== 第四步：删除元数据文件 ====================
+  std::string meta_file = table_meta_file(dir, name());
+  if (unlink(meta_file.c_str()) != 0) {
+    if (errno != ENOENT) {
+      LOG_ERROR("Failed to remove meta file, path=%s, errno=%d:%s", 
+                meta_file.c_str(), errno, strerror(errno));
+      return RC::IOERR_ACCESS;
     }
+  } else {
+    LOG_INFO("Removed meta file: %s", meta_file.c_str());
   }
 
-  // ==================== 第五步:删除元数据文件 ====================
-  std::string meta_path = table_meta_file(dir, name());
-  if (unlink(meta_path.c_str()) != 0 && errno != ENOENT) {
-    LOG_ERROR("Failed to delete table metadata file, path=%s, errno=%d:%s", 
-              meta_path.c_str(), errno, strerror(errno));
-    return RC::IOERR_ACCESS;
+  // ==================== 第五步：删除数据文件 ====================
+  std::string data_file = table_data_file(dir, name());
+  if (unlink(data_file.c_str()) != 0) {
+    if (errno != ENOENT) {
+      LOG_ERROR("Failed to remove data file, path=%s, errno=%d:%s", 
+                data_file.c_str(), errno, strerror(errno));
+      return RC::IOERR_ACCESS;
+    }
+  } else {
+    LOG_INFO("Removed data file: %s", data_file.c_str());
   }
 
-  // ==================== 第六步:删除数据文件 ====================
-  std::string data_path = table_data_file(dir, name());
-  if (unlink(data_path.c_str()) != 0 && errno != ENOENT) {
-    LOG_ERROR("Failed to delete table data file, path=%s, errno=%d:%s", 
-              data_path.c_str(), errno, strerror(errno));
-    return RC::IOERR_ACCESS;
+  // ==================== 第六步：删除 LOB 文件（可选）====================
+  std::string lob_file = table_lob_file(dir, name());
+  if (unlink(lob_file.c_str()) != 0) {
+    if (errno != ENOENT) {
+      // LOB 文件是可选的，删除失败只记录警告
+      LOG_WARN("Failed to remove lob file, path=%s, errno=%d:%s", 
+               lob_file.c_str(), errno, strerror(errno));
+    }
+  } else {
+    LOG_INFO("Removed lob file: %s", lob_file.c_str());
   }
 
-  // ==================== 第七步:删除LOB文件 ====================
-  std::string lob_path = table_lob_file(dir, name());
-  if (unlink(lob_path.c_str()) != 0 && errno != ENOENT) {
-    LOG_WARN("Failed to delete lob file, path=%s, errno=%d:%s", 
-             lob_path.c_str(), errno, strerror(errno));
-  }
-
-  LOG_INFO("Table destroyed successfully, table=%s", name());
+  LOG_INFO("Table destroyed successfully, name=%s", name());
   return RC::SUCCESS;
 }
 

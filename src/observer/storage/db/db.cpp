@@ -187,37 +187,36 @@ RC Db::create_table(const char *table_name, span<const AttrInfoSqlNode> attribut
 
 RC Db::drop_table(const char *table_name)
 {
-  // ==================== 第一步:检查表是否存在 ====================
+  // 第一步：检查表是否存在
   auto iter = opened_tables_.find(table_name);
   if (iter == opened_tables_.end()) {
-    LOG_WARN("Table not found or not opened, name=%s", table_name);
+    LOG_WARN("Table not found, name=%s", table_name);
     return RC::SCHEMA_TABLE_NOT_EXIST;
   }
 
-  // ==================== 第二步:获取表对象 ====================
   Table *target_table = iter->second;
 
-  // ==================== 第三步:关闭 BufferPool 文件 ====================
-  // 必须在 destroy 之前关闭，否则文件句柄被占用无法删除
-  string data_file = table_data_file(path_.c_str(), table_name);
-  RC     rc        = buffer_pool_manager_->close_file(data_file.c_str());
-  if (rc != RC::SUCCESS && rc != RC::FILE_NOT_OPENED) {
-    LOG_WARN("Failed to close buffer pool file, table=%s, rc=%s", table_name, strrc(rc));
-    // 不要直接返回错误，尝试继续执行
-  }
-
-  // ==================== 第四步:调用表的销毁方法 ====================
-  rc = target_table->destroy(path_.c_str());
+  // 第二步：刷新数据到磁盘
+  RC rc = target_table->sync();
   if (rc != RC::SUCCESS) {
-    LOG_WARN("Failed to destroy table, name=%s, error=%s", table_name, strrc(rc));
-    return rc;
+    LOG_WARN("Failed to sync table, name=%s, rc=%s", table_name, strrc(rc));
+    // 继续执行，不要返回
   }
 
-  // ==================== 第五步:从打开表列表中移除 ====================
+  // 第三步：先从 opened_tables_ 中移除
+  // 这样可以防止其他操作访问正在删除的表
   opened_tables_.erase(iter);
 
-  // ==================== 第六步:释放表对象内存 ====================
+  // 第四步：销毁表（删除所有文件）
+  rc = target_table->destroy(path_.c_str());
+
+  // 第五步：释放表对象
   delete target_table;
+
+  if (rc != RC::SUCCESS) {
+    LOG_ERROR("Failed to destroy table, name=%s, rc=%s", table_name, strrc(rc));
+    return rc;
+  }
 
   LOG_INFO("Table dropped successfully, name=%s", table_name);
   return RC::SUCCESS;
