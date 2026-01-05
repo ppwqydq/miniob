@@ -281,7 +281,24 @@ RC Table::delete_record_with_trx(const Record &record, Trx *trx)
 
 RC Table::update_record_with_trx(const Record &old_record, const Record &new_record, Trx *trx)
 {
-  return engine_->update_record_with_trx(old_record, new_record, trx);
+  // 1. 直接调用 engine 的 delete_record (这个在 HeapTableEngine 里已经实现了)
+  // 它会负责删除数据和更新索引
+  RC rc = engine_->delete_record(old_record);
+  if (rc != RC::SUCCESS) {
+    LOG_WARN("failed to delete old record during update. rc=%s", strrc(rc));
+    return rc;
+  }
+
+  // 2. 直接调用 engine 的 insert_record (这个在 HeapTableEngine 里也实现了)
+  // 注意：我们需要一个非 const 的 copy
+  Record record_to_insert = new_record;
+  rc                      = engine_->insert_record(record_to_insert);
+  if (rc != RC::SUCCESS) {
+    LOG_WARN("failed to insert new record during update. rc=%s", strrc(rc));
+    return rc;
+  }
+
+  return RC::SUCCESS;
 }
 
 RC Table::get_record(const RID &rid, Record &record) { return engine_->get_record(rid, record); }
