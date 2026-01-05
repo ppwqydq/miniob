@@ -21,6 +21,7 @@ See the Mulan PSL v2 for more details. */
 #include "common/lang/algorithm.h"
 #include "common/log/log.h"
 #include "common/global_context.h"
+#include "common/type/date_type.h"
 #include "storage/db/db.h"
 #include "storage/buffer/disk_buffer_pool.h"
 #include "storage/common/condition_filter.h"
@@ -34,6 +35,7 @@ See the Mulan PSL v2 for more details. */
 #include "storage/record/lsm_record_scanner.h"
 #include "storage/table/heap_table_engine.h"
 #include "storage/table/lsm_table_engine.h"
+#
 
 Table::~Table()
 {
@@ -325,7 +327,18 @@ RC Table::make_record(int value_num, const Value *values, Record &record)
   for (int i = 0; i < value_num && OB_SUCC(rc); i++) {
     const FieldMeta *field = table_meta_.field(i + normal_field_start_index);
     const Value     &value = values[i];
-    if (field->type() != value.attr_type()) {
+    // 如果字段是 DATE 类型，而输入是字符串（CHARS），直接尝试转换
+    if (field->type() == AttrType::DATES && value.attr_type() == AttrType::CHARS) {
+      Value real_value;
+      // 这里利用你写好的 DateType().set_value_from_str
+      rc = DateType().set_value_from_str(real_value, value.get_string());
+      if (OB_FAIL(rc)) {
+        LOG_WARN("failed to parse date string '%s' for field '%s'", 
+               value.get_string().c_str(), field->name());
+        break;
+      }
+      rc = set_value_to_record(record_data, real_value, field);
+    } else if (field->type() != value.attr_type()) {
       Value real_value;
       rc = Value::cast_to(value, field->type(), real_value);
       if (OB_FAIL(rc)) {
@@ -350,14 +363,50 @@ RC Table::make_record(int value_num, const Value *values, Record &record)
 
 RC Table::set_value_to_record(char *record_data, const Value &value, const FieldMeta *field)
 {
-  size_t       copy_len = field->len();
-  const size_t data_len = value.length();
-  if (field->type() == AttrType::CHARS) {
-    if (copy_len > data_len) {
-      copy_len = data_len + 1;
-    }
+  RC rc = RC::SUCCESS;
+
+  // 根据字段的实际类型（FieldMeta）进行分类处理
+  switch (field->type()) {
+    case AttrType::DATES: {
+      // 如果 SQL 中传入的是字符串（例如 '2026-01-05'），则尝试解析
+      if (value.attr_type() == AttrType::CHARS) {
+        Value date_value;
+        // 调用 DateType 提供的字符串转日期功能
+        rc = DateType().set_value_from_str(date_value, value.get_string());
+        if (rc != RC::SUCCESS) {
+          LOG_WARN("failed to parse date from string: %s", value.get_string().c_str());
+          return RC::SCHEMA_FIELD_TYPE_MISMATCH;
+        }
+
+        // 将转换后的日期数值写入 record_data
+        memcpy(record_data + field->offset(), date_value.data(), field->len());
+      }
+      // 如果输入本身就是 DATES 类型，则直接拷贝
+      else if (value.attr_type() == AttrType::DATES) {
+        memcpy(record_data + field->offset(), value.data(), field->len());
+      } else {
+        LOG_WARN("type mismatch for date field. input type=%d", (int)value.attr_type());
+        return RC::SCHEMA_FIELD_TYPE_MISMATCH;
+      }
+    } break;
+
+    case AttrType::CHARS: {
+      // 针对字符串类型的特殊逻辑：处理截断和 \0 终止符
+      size_t       copy_len = field->len();
+      const size_t data_len = value.length();
+      if (copy_len > data_len) {
+        copy_len = data_len + 1;
+      }
+      memcpy(record_data + field->offset(), value.data(), copy_len);
+    } break;
+
+    default: {
+      // 对于 INT, FLOAT 等其他类型，直接按长度进行物理拷贝
+      // 注意：这里需要确保 value.length() 与 field->len() 一致，或已完成 Cast 转换
+      memcpy(record_data + field->offset(), value.data(), field->len());
+    } break;
   }
-  memcpy(record_data + field->offset(), value.data(), copy_len);
+
   return RC::SUCCESS;
 }
 

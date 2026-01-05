@@ -15,6 +15,7 @@ See the Mulan PSL v2 for more details. */
 #include "condition_filter.h"
 #include "common/log/log.h"
 #include "common/value.h"
+#include "common/type/date_type.h"
 #include "storage/record/record_manager.h"
 #include "storage/table/table.h"
 #include <math.h>
@@ -110,11 +111,33 @@ RC DefaultConditionFilter::init(Table &table, const ConditionSqlNode &condition)
   //  }
   // NOTE：这里没有实现不同类型的数据比较，比如整数跟浮点数之间的对比
   // 但是选手们还是要实现。这个功能在预选赛中会出现
-  if (type_left != type_right) {
-    return RC::SCHEMA_FIELD_TYPE_MISMATCH;
+
+  // 统一对齐逻辑
+  if (type_left == AttrType::DATES || type_right == AttrType::DATES) {
+    if (type_left == AttrType::CHARS && !left.is_attr) {
+      Value tmp;
+      if (DateType().set_value_from_str(tmp, left.value.get_string()) == RC::SUCCESS) {
+        left.value = tmp;
+        type_left  = AttrType::DATES;
+      }
+    }
+    if (type_right == AttrType::CHARS && !right.is_attr) {
+      Value tmp;
+      if (DateType().set_value_from_str(tmp, right.value.get_string()) == RC::SUCCESS) {
+        right.value = tmp;
+        type_right  = AttrType::DATES;
+      }
+    }
   }
 
-  return init(left, right, type_left, condition.comp);
+  // 1. 确定最终用于比较的类型
+  AttrType final_type = type_left;
+  if (type_left == AttrType::DATES || type_right == AttrType::DATES) {
+    final_type = AttrType::DATES;
+  }
+
+  // 2. 关键：这里必须传入 final_type，而不是 type_left
+  return init(left, right, final_type, condition.comp);
 }
 
 bool DefaultConditionFilter::filter(const Record &rec) const
@@ -134,6 +157,23 @@ bool DefaultConditionFilter::filter(const Record &rec) const
     right_value.set_data(rec.data() + right_.attr_offset, right_.attr_length);
   } else {
     right_value.set_value(right_.value);
+  }
+
+  // --- 关键修复：强制转换逻辑 ---
+  // 如果左边是日期，右边是字符串常量，手动将右边转为日期
+  if (left_value.attr_type() == AttrType::DATES && right_value.attr_type() == AttrType::CHARS) {
+    Value tmp_val;
+    // 这里利用 DateType 的解析能力
+    if (DateType().set_value_from_str(tmp_val, right_value.get_string()) == RC::SUCCESS) {
+      right_value = tmp_val;  // 此时 right_value 也变成了 DATES 类型
+    }
+  }
+  // 反之亦然 (处理 '2020-1-1' = U_DATE 的情况)
+  else if (left_value.attr_type() == AttrType::CHARS && right_value.attr_type() == AttrType::DATES) {
+    Value tmp_val;
+    if (DateType().set_value_from_str(tmp_val, left_value.get_string()) == RC::SUCCESS) {
+      left_value = tmp_val;
+    }
   }
 
   int cmp_result = left_value.compare(right_value);

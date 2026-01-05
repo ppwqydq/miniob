@@ -20,6 +20,8 @@ See the Mulan PSL v2 for more details. */
 #include "common/lang/string.h"
 #include "common/log/log.h"
 
+#include "common/type/date_type.h"
+
 Value::Value(int val) { set_int(val); }
 
 Value::Value(float val) { set_float(val); }
@@ -28,8 +30,7 @@ Value::Value(bool val) { set_boolean(val); }
 
 Value::Value(const char *s, int len /*= 0*/) { set_string(s, len); }
 
-Value::Value(const string_t& s) { set_string(s.data(), s.size()); }
-
+Value::Value(const string_t &s) { set_string(s.data(), s.size()); }
 
 Value::Value(const Value &other)
 {
@@ -124,6 +125,10 @@ void Value::set_data(char *data, int length)
       value_.float_value_ = *(float *)data;
       length_             = length;
     } break;
+    case AttrType::DATES: {  // 新增
+      value_.int_value_ = *(int *)data;
+      length_           = length;
+    } break;
     case AttrType::BOOLEANS: {
       value_.bool_value_ = *(int *)data != 0;
       length_            = length;
@@ -149,6 +154,15 @@ void Value::set_float(float val)
   value_.float_value_ = val;
   length_             = sizeof(val);
 }
+
+void Value::set_date(int date_value)
+{
+  reset();
+  attr_type_        = AttrType::DATES;
+  value_.int_value_ = date_value;
+  length_           = sizeof(date_value);
+}
+
 void Value::set_boolean(bool val)
 {
   reset();
@@ -183,12 +197,11 @@ void Value::set_empty_string(int len)
   reset();
   attr_type_ = AttrType::CHARS;
 
-  own_data_ = true;
+  own_data_             = true;
   value_.pointer_value_ = new char[len + 1];
   length_               = len;
   memset(value_.pointer_value_, 0, len);
   value_.pointer_value_[len] = '\0';
-  
 }
 
 void Value::set_value(const Value &value)
@@ -202,6 +215,9 @@ void Value::set_value(const Value &value)
     } break;
     case AttrType::CHARS: {
       set_string(value.get_string().c_str());
+    } break;
+    case AttrType::DATES: {  // 新增
+      set_date(value.get_date());
     } break;
     case AttrType::BOOLEANS: {
       set_boolean(value.get_boolean());
@@ -245,7 +261,19 @@ string Value::to_string() const
   return res;
 }
 
-int Value::compare(const Value &other) const { return DataType::type_instance(this->attr_type_)->compare(*this, other); }
+int Value::compare(const Value &other) const
+{
+  // 1. 类型完全一致，直接分发
+  if (this->attr_type_ == other.attr_type_) {
+    return DataType::type_instance(this->attr_type_)->compare(*this, other);
+  }
+  // 2. 只要有一方是 DATES，就统一交给 DateType 处理
+  if (this->attr_type_ == AttrType::DATES || other.attr_type_ == AttrType::DATES) {
+    return DataType::type_instance(AttrType::DATES)->compare(*this, other);
+  }
+  // 3. 默认兜底
+  return DataType::type_instance(this->attr_type_)->compare(*this, other);
+}
 
 int Value::get_int() const
 {
@@ -301,6 +329,19 @@ float Value::get_float() const
     }
   }
   return 0;
+}
+
+int Value::get_date() const
+{
+  switch (attr_type_) {
+    case AttrType::DATES: {
+      return value_.int_value_;
+    }
+    default: {
+      LOG_WARN("cannot get date from type %d", attr_type_);
+      return 0;
+    }
+  }
 }
 
 string Value::get_string() const { return this->to_string(); }
