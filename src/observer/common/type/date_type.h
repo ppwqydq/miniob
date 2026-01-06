@@ -29,12 +29,15 @@ public:
   int cast_cost(AttrType type) override
   {
     if (type == AttrType::DATES) {
-      return 0;
+      return 0;  // 转自己，代价为0
+    }
+    if (type == AttrType::INTS) {
+      return 1;  // 转整数，代价极低
     }
     if (type == AttrType::CHARS) {
-      return 1;  // 允许 DATES 转 CHARS，代价设为 1
+      return 10;  // 转字符串，代价稍高（涉及内存分配和格式化）
     }
-    return INT32_MAX;
+    return INT32_MAX;  // 其他类型不可转
   }
 
 public:

@@ -38,8 +38,23 @@ RC DateType::cast_to(const Value &val, AttrType type, Value &result) const
 {
   switch (type) {
     case AttrType::CHARS: {
+      // Date -> String (原本有的)
       string str = format_date(val.get_date());
       result.set_string(str.c_str());
+      return RC::SUCCESS;
+    }
+
+    // 【新增 1】自我转换 (Date -> Date)
+    // 这是“等值转换”中最容易漏掉的。如果没有这个，系统拿到 Date 想转 Date 就会报错。
+    case AttrType::DATES: {
+      result.set_date(val.get_date());
+      return RC::SUCCESS;
+    }
+
+    // 【新增 2】Date -> Int
+    // 因为 Date 底层就是 Int，有些底层算子可能会直接要 Int 值
+    case AttrType::INTS: {
+      result.set_int(val.get_date());
       return RC::SUCCESS;
     }
     default: return RC::UNIMPLEMENTED;
