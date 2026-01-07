@@ -53,6 +53,7 @@ RC CreateIndexStmt::create(Db *db, const CreateIndexSqlNode &create_index, Stmt 
     return RC::SCHEMA_INDEX_NAME_REPEAT;
   }
 
-  stmt = new CreateIndexStmt(table, field_meta, create_index.index_name);
+  // 修改后的代码：必须把 create_index.is_unique 传进去！
+  stmt = new CreateIndexStmt(table, field_meta, create_index.index_name, create_index.is_unique);
   return RC::SUCCESS;
 }

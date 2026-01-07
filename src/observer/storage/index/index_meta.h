@@ -35,11 +35,11 @@ class IndexMeta
 public:
   IndexMeta() = default;
 
-  RC init(const char *name, const FieldMeta &field);
+  RC init(const char *name, const FieldMeta &field, bool is_unique = false);  // 新增参数
 
-public:
   const char *name() const;
   const char *field() const;
+  bool        is_unique() const { return is_unique_; }  // 新增 getter
 
   void desc(ostream &os) const;
 
@@ -48,6 +48,7 @@ public:
   static RC from_json(const TableMeta &table, const Json::Value &json_value, IndexMeta &index);
 
 protected:
-  string name_;   // index's name
-  string field_;  // field's name
+  string name_;               // index's name
+  string field_;              // field's name
+  bool   is_unique_ = false;  // 新增：唯一性标记
 };

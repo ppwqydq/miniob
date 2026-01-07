@@ -27,8 +27,9 @@ class FieldMeta;
 class CreateIndexStmt : public Stmt
 {
 public:
-  CreateIndexStmt(Table *table, const FieldMeta *field_meta, const string &index_name)
-      : table_(table), field_meta_(field_meta), index_name_(index_name)
+  // 修改构造函数，添加 is_unique 参数
+  CreateIndexStmt(Table *table, const FieldMeta *field_meta, const string &index_name, bool is_unique = false)
+      : table_(table), field_meta_(field_meta), index_name_(index_name), is_unique_(is_unique)
   {}
 
   virtual ~CreateIndexStmt() = default;
@@ -38,6 +39,7 @@ public:
   Table           *table() const { return table_; }
   const FieldMeta *field_meta() const { return field_meta_; }
   const string    &index_name() const { return index_name_; }
+  bool             is_unique() const { return is_unique_; }
 
 public:
   static RC create(Db *db, const CreateIndexSqlNode &create_index, Stmt *&stmt);
@@ -46,4 +48,5 @@ private:
   Table           *table_      = nullptr;
   const FieldMeta *field_meta_ = nullptr;
   string           index_name_;
+  bool             is_unique_ = false;
 };

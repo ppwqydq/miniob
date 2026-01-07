@@ -42,6 +42,9 @@ public:
   const StorageFormat            storage_format() const { return storage_format_; }
 
   static RC            create(Db *db, const CreateTableSqlNode &create_table, Stmt *&stmt);
+  static RC            create(Db *db, const CreateTableSqlNode &create_table, Stmt *&stmt, SelectSqlNode &select_sql);
+  Stmt                *get_select_stmt() const { return select_stmt_; }
+  void                 set_select_stmt(Stmt *stmt) { select_stmt_ = stmt; }
   static StorageFormat get_storage_format(const char *format_str);
 
 private:
@@ -49,4 +52,6 @@ private:
   vector<AttrInfoSqlNode> attr_infos_;
   vector<string>          primary_keys_;
   StorageFormat           storage_format_;
+  // [新增 3] 用于存储子查询 (AS SELECT ...)
+  Stmt *select_stmt_ = nullptr;
 };

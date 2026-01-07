@@ -55,7 +55,7 @@ RC BplusTreeIndex::open(Table *table, const char *file_name, const IndexMeta &in
   Index::init(index_meta, field_meta);
 
   BufferPoolManager &bpm = table->db()->buffer_pool_manager();
-  RC rc = index_handler_.open(table->db()->log_handler(), bpm, file_name);
+  RC                 rc  = index_handler_.open(table->db()->log_handler(), bpm, file_name);
   if (RC::SUCCESS != rc) {
     LOG_WARN("Failed to open index_handler, file_name:%s, index:%s, field:%s, rc:%s",
         file_name, index_meta.name(), index_meta.field(), strrc(rc));
@@ -82,6 +82,32 @@ RC BplusTreeIndex::close()
 
 RC BplusTreeIndex::insert_entry(const char *record, const RID *rid)
 {
+  // 如果是唯一索引，先检查 key 是否已存在
+  if (index_meta_.is_unique()) {
+    // 创建一个临时扫描器检查是否存在
+    const char *key = record + field_meta_.offset();
+
+    // 使用 B+ 树的 find 方法检查键是否存在
+    RID              existing_rid;
+    BplusTreeScanner scanner(index_handler_);
+    RC               rc = scanner.open(key, field_meta_.len(), true, key, field_meta_.len(), true);
+
+    if (rc == RC::SUCCESS) {
+      // 尝试读取一个条目
+      rc = scanner.next_entry(existing_rid);
+      scanner.close();
+
+      if (rc == RC::SUCCESS) {
+        // 找到了重复的键，但需要检查是否是同一条记录（用于 UPDATE 操作）
+        if (!(existing_rid == *rid)) {
+          LOG_WARN("Duplicate key violation in unique index. index=%s, field=%s",
+                   index_meta_.name(), field_meta_.name());
+          return RC::RECORD_DUPLICATE_KEY;
+        }
+      }
+    }
+  }
+
   return index_handler_.insert_entry(record + field_meta_.offset(), rid);
 }
 

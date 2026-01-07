@@ -189,9 +189,10 @@ struct AnalyzeTableSqlNode
  */
 struct CreateIndexSqlNode
 {
-  string index_name;      ///< Index name
-  string relation_name;   ///< Relation name
-  string attribute_name;  ///< Attribute name
+  string index_name;         ///< Index name
+  string relation_name;      ///< Relation name
+  string attribute_name;     ///< Attribute name
+  bool   is_unique = false;  // 新增：是否为唯一索引
 };
 
 /**
