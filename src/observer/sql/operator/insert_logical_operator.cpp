@@ -14,5 +14,7 @@ See the Mulan PSL v2 for more details. */
 
 #include "sql/operator/insert_logical_operator.h"
 
-InsertLogicalOperator::InsertLogicalOperator(Table *table, vector<Value> values) : table_(table), values_(values)
+// 构造函数适配多行
+InsertLogicalOperator::InsertLogicalOperator(Table *table, const std::vector<std::vector<Value>> &values_list)
+    : table_(table), values_list_(values_list)
 {}

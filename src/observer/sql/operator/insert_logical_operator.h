@@ -16,6 +16,7 @@ See the Mulan PSL v2 for more details. */
 
 #include "sql/operator/logical_operator.h"
 #include "sql/parser/parse_defs.h"
+#include <vector>
 
 /**
  * @brief 插入逻辑算子
@@ -24,18 +25,22 @@ See the Mulan PSL v2 for more details. */
 class InsertLogicalOperator : public LogicalOperator
 {
 public:
-  InsertLogicalOperator(Table *table, vector<Value> values);
+  // 修改构造函数接受二维数组
+  InsertLogicalOperator(Table *table, const std::vector<std::vector<Value>> &values_list);
   virtual ~InsertLogicalOperator() = default;
 
   LogicalOperatorType type() const override { return LogicalOperatorType::INSERT; }
 
   OpType get_op_type() const override { return OpType::LOGICALINSERT; }
 
-  Table               *table() const { return table_; }
-  const vector<Value> &values() const { return values_; }
-  vector<Value>       &values() { return values_; }
+  Table *table() const { return table_; }
+
+  // 修改 Getter 返回二维数组
+  const std::vector<std::vector<Value>> &values_list() const { return values_list_; }
+  std::vector<std::vector<Value>>       &values_list() { return values_list_; }
 
 private:
-  Table        *table_ = nullptr;
-  vector<Value> values_;
+  Table *table_ = nullptr;
+  // 核心修改：存储多行数据
+  std::vector<std::vector<Value>> values_list_;
 };

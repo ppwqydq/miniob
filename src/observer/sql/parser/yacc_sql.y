@@ -131,6 +131,7 @@ UnboundAggregateExpr *create_aggregate_expression(const char *aggregate_name,
   Expression *                               expression;
   vector<unique_ptr<Expression>> *           expression_list;
   vector<Value> *                            value_list;
+  vector<vector<Value>> *                    value_list_list;
   vector<ConditionSqlNode> *                 condition_list;
   vector<RelAttrSqlNode> *                   rel_attr_list;
   vector<string> *                           relation_list;
@@ -169,6 +170,7 @@ UnboundAggregateExpr *create_aggregate_expression(const char *aggregate_name,
 %type <attr_infos>          attr_def_list
 %type <attr_info>           attr_def
 %type <value_list>          value_list
+%type <value_list_list>     value_list_list
 %type <condition_list>      where
 %type <condition_list>      condition_list
 %type <cstring>             storage_format
@@ -412,12 +414,13 @@ attr_list:
     ;
 
 insert_stmt:        /*insert   语句的语法解析树*/
-    INSERT INTO ID VALUES LBRACE value_list RBRACE 
+    INSERT INTO ID VALUES value_list_list  // 注意这里去掉了 LBRACE/RBRACE，移到了 value_list_list 内部处理
     {
       $$ = new ParsedSqlNode(SCF_INSERT);
       $$->insertion.relation_name = $3;
-      $$->insertion.values.swap(*$6);
-      delete $6;
+      // 将解析出的多行数据交换给 insert 节点
+      $$->insertion.values_list.swap(*$5);
+      delete $5;
     }
     ;
 
@@ -434,6 +437,25 @@ value_list:
       delete $3;
     }
     ;
+
+    // 新增 value_list_list 的递归规则
+value_list_list:
+    LBRACE value_list RBRACE
+    {
+      $$ = new vector<vector<Value>>;
+      $$->emplace_back(); // 创建新的一行
+      $$->back().swap(*$2); // 把 value_list (一行数据) 放进去
+      delete $2;
+    }
+    | value_list_list COMMA LBRACE value_list RBRACE
+    {
+      $$ = $1;
+      $$->emplace_back(); // 创建新的一行
+      $$->back().swap(*$4);
+      delete $4;
+    }
+    ;
+    
 value:
     NUMBER {
       $$ = new Value((int)$1);

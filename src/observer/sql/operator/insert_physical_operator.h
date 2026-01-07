@@ -16,6 +16,7 @@ See the Mulan PSL v2 for more details. */
 
 #include "sql/operator/physical_operator.h"
 #include "sql/parser/parse.h"
+#include <vector>
 
 class InsertStmt;
 
@@ -26,7 +27,8 @@ class InsertStmt;
 class InsertPhysicalOperator : public PhysicalOperator
 {
 public:
-  InsertPhysicalOperator(Table *table, vector<Value> &&values);
+  // 修改构造函数
+  InsertPhysicalOperator(Table *table, std::vector<std::vector<Value>> &&values_list);
 
   virtual ~InsertPhysicalOperator() = default;
 
@@ -41,6 +43,7 @@ public:
   Tuple *current_tuple() override { return nullptr; }
 
 private:
-  Table        *table_ = nullptr;
-  vector<Value> values_;
+  Table *table_ = nullptr;
+  // 修改成员变量
+  std::vector<std::vector<Value>> values_list_;
 };
