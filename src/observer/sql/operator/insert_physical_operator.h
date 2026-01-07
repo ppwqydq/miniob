@@ -27,14 +27,12 @@ class InsertStmt;
 class InsertPhysicalOperator : public PhysicalOperator
 {
 public:
-  // 修改构造函数
-  InsertPhysicalOperator(Table *table, std::vector<std::vector<Value>> &&values_list);
+  // 注意：构造函数的参数改为二维数组 vector<vector<Value>>
+  InsertPhysicalOperator(Table *table, std::vector<std::vector<Value>> values);
 
   virtual ~InsertPhysicalOperator() = default;
 
   PhysicalOperatorType type() const override { return PhysicalOperatorType::INSERT; }
-
-  OpType get_op_type() const override { return OpType::INSERT; }
 
   RC open(Trx *trx) override;
   RC next() override;
@@ -44,6 +42,7 @@ public:
 
 private:
   Table *table_ = nullptr;
-  // 修改成员变量
-  std::vector<std::vector<Value>> values_list_;
+
+  // [关键点] 必须声明 values_，且必须是二维 vector
+  std::vector<std::vector<Value>> values_;
 };

@@ -21,33 +21,46 @@ See the Mulan PSL v2 for more details. */
 using namespace std;
 
 // 构造函数适配
-InsertPhysicalOperator::InsertPhysicalOperator(Table *table, vector<vector<Value>> &&values_list)
-    : table_(table), values_list_(std::move(values_list))
+InsertPhysicalOperator::InsertPhysicalOperator(Table *table, std::vector<std::vector<Value>> values)
+    : table_(table), values_(std::move(values))
 {}
 
+// 2. 修改 open 函数：实现原子性插入
 RC InsertPhysicalOperator::open(Trx *trx)
 {
-  RC rc = RC::SUCCESS;
+  // 这里使用了 values_，如果头文件没定义，就会报你现在的错误
+  std::vector<Record> records;
+  records.resize(values_.size());
 
-  // 核心修改：遍历 values_list_ 进行批量插入
-  for (const auto &values : values_list_) {
-    Record record;
-    // 转换 Record
-    rc = table_->make_record(static_cast<int>(values.size()), values.data(), record);
+  RC rc = RC::SUCCESS;
+  for (size_t i = 0; i < values_.size(); ++i) {
+    auto &rcd = records[i];
+
+    // 制作 Record
+    rc = table_->make_record(static_cast<int>(values_[i].size()), values_[i].data(), rcd);
     if (rc != RC::SUCCESS) {
       LOG_WARN("failed to make record. rc=%s", strrc(rc));
       return rc;
     }
 
     // 插入 Record
-    rc = trx->insert_record(table_, record);
+    rc = trx->insert_record(table_, rcd);
     if (rc != RC::SUCCESS) {
-      LOG_WARN("failed to insert record by transaction. rc=%s", strrc(rc));
-      return rc;  // 一旦出错立即返回
+      LOG_WARN("failed to insert record. rc=%s", strrc(rc));
+
+      // --- 回滚逻辑 ---
+      // 只要有一条失败，就把前面成功的全部删除
+      RC rc2 = RC::SUCCESS;
+      for (int j = (int)i - 1; j >= 0; j--) {
+        rc2 = trx->delete_record(table_, records[j]);
+        if (RC::SUCCESS != rc2) {
+          LOG_WARN("failed to rollback record. rc=%s", strrc(rc2));
+        }
+      }
+      return rc;  // 返回错误，导致整个语句失败
     }
   }
-
-  return rc;
+  return RC::SUCCESS;
 }
 
 RC InsertPhysicalOperator::next() { return RC::RECORD_EOF; }

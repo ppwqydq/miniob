@@ -77,6 +77,7 @@ UnboundAggregateExpr *create_aggregate_expression(const char *aggregate_name,
         SHOW
         SYNC
         INSERT
+        IN
         DELETE
         UPDATE
         LBRACE
