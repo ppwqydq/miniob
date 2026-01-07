@@ -25,7 +25,7 @@ void SumState<T>::update(const T *values, int size)
   }
 #else
   for (int i = 0; i < size; ++i) {
- 	  value += values[i];
+    value += values[i];
   }
 #endif
 }
@@ -34,7 +34,7 @@ template <typename T>
 void AvgState<T>::update(const T *values, int size)
 {
   for (int i = 0; i < size; ++i) {
- 	  value += values[i];
+    value += values[i];
   }
   count += size;
 }
@@ -45,9 +45,33 @@ void CountState<T>::update(const T *values, int size)
   value += size;
 }
 
-void* create_aggregate_state(AggregateExpr::Type aggr_type, AttrType attr_type)
+// ========== 新增：MaxState 实现 ==========
+template <typename T>
+void MaxState<T>::update(const T *values, int size)
 {
-  void* state_ptr = nullptr;
+  for (int i = 0; i < size; ++i) {
+    if (!has_value || values[i] > value) {
+      value     = values[i];
+      has_value = true;
+    }
+  }
+}
+
+// ========== 新增：MinState 实现 ==========
+template <typename T>
+void MinState<T>::update(const T *values, int size)
+{
+  for (int i = 0; i < size; ++i) {
+    if (!has_value || values[i] < value) {
+      value     = values[i];
+      has_value = true;
+    }
+  }
+}
+
+void *create_aggregate_state(AggregateExpr::Type aggr_type, AttrType attr_type)
+{
+  void *state_ptr = nullptr;
   if (aggr_type == AggregateExpr::Type::SUM) {
     if (attr_type == AttrType::INTS) {
       state_ptr = malloc(sizeof(SumState<int>));
@@ -68,6 +92,29 @@ void* create_aggregate_state(AggregateExpr::Type aggr_type, AttrType attr_type)
     } else if (attr_type == AttrType::FLOATS) {
       state_ptr = malloc(sizeof(AvgState<float>));
       new (state_ptr) AvgState<float>();
+    }  // ========== 新增：MAX 创建逻辑 ==========
+    else if (aggr_type == AggregateExpr::Type::MAX) {
+      if (attr_type == AttrType::INTS) {
+        state_ptr = malloc(sizeof(MaxState<int>));
+        new (state_ptr) MaxState<int>();
+      } else if (attr_type == AttrType::FLOATS) {
+        state_ptr = malloc(sizeof(MaxState<float>));
+        new (state_ptr) MaxState<float>();
+      } else {
+        LOG_WARN("unsupported aggregate value type for MAX");
+      }
+    }
+    // ========== 新增：MIN 创建逻辑 ==========
+    else if (aggr_type == AggregateExpr::Type::MIN) {
+      if (attr_type == AttrType::INTS) {
+        state_ptr = malloc(sizeof(MinState<int>));
+        new (state_ptr) MinState<int>();
+      } else if (attr_type == AttrType::FLOATS) {
+        state_ptr = malloc(sizeof(MinState<float>));
+        new (state_ptr) MinState<float>();
+      } else {
+        LOG_WARN("unsupported aggregate value type for MIN");
+      }
     } else {
       LOG_WARN("unsupported aggregate value type");
     }
@@ -77,25 +124,46 @@ void* create_aggregate_state(AggregateExpr::Type aggr_type, AttrType attr_type)
   return state_ptr;
 }
 
-RC aggregate_state_update_by_value(void *state, AggregateExpr::Type aggr_type, AttrType attr_type, const Value& val)
+RC aggregate_state_update_by_value(void *state, AggregateExpr::Type aggr_type, AttrType attr_type, const Value &val)
 {
   RC rc = RC::SUCCESS;
   if (aggr_type == AggregateExpr::Type::SUM) {
     if (attr_type == AttrType::INTS) {
-      static_cast<SumState<int>*>(state)->update(val.get_int());
+      static_cast<SumState<int> *>(state)->update(val.get_int());
     } else if (attr_type == AttrType::FLOATS) {
-      static_cast<SumState<float>*>(state)->update(val.get_float());
+      static_cast<SumState<float> *>(state)->update(val.get_float());
     } else {
       LOG_WARN("unsupported aggregate value type");
       return RC::UNIMPLEMENTED;
     }
   } else if (aggr_type == AggregateExpr::Type::COUNT) {
-    static_cast<CountState<int>*>(state)->update(1);
+    static_cast<CountState<int> *>(state)->update(1);
   } else if (aggr_type == AggregateExpr::Type::AVG) {
     if (attr_type == AttrType::INTS) {
-      static_cast<AvgState<int>*>(state)->update(val.get_int());
+      static_cast<AvgState<int> *>(state)->update(val.get_int());
     } else if (attr_type == AttrType::FLOATS) {
-      static_cast<AvgState<float>*>(state)->update(val.get_float());
+      static_cast<AvgState<float> *>(state)->update(val.get_float());
+    }  // ========== 新增：MAX 更新逻辑 ==========
+    else if (aggr_type == AggregateExpr::Type::MAX) {
+      if (attr_type == AttrType::INTS) {
+        static_cast<MaxState<int> *>(state)->update(val.get_int());
+      } else if (attr_type == AttrType::FLOATS) {
+        static_cast<MaxState<float> *>(state)->update(val.get_float());
+      } else {
+        LOG_WARN("unsupported aggregate value type for MAX");
+        return RC::UNIMPLEMENTED;
+      }
+    }
+    // ========== 新增：MIN 更新逻辑 ==========
+    else if (aggr_type == AggregateExpr::Type::MIN) {
+      if (attr_type == AttrType::INTS) {
+        static_cast<MinState<int> *>(state)->update(val.get_int());
+      } else if (attr_type == AttrType::FLOATS) {
+        static_cast<MinState<float> *>(state)->update(val.get_float());
+      } else {
+        LOG_WARN("unsupported aggregate value type for MIN");
+        return RC::UNIMPLEMENTED;
+      }
     } else {
       LOG_WARN("unsupported aggregate value type");
       return RC::UNIMPLEMENTED;
@@ -111,14 +179,14 @@ template <class STATE, typename T>
 void append_to_column(void *state, Column &column)
 {
   STATE *state_ptr = reinterpret_cast<STATE *>(state);
-  T res = state_ptr->template finalize<T>();
+  T      res       = state_ptr->template finalize<T>();
   column.append_one((char *)&res);
 }
 
-RC finialize_aggregate_state(void *state, AggregateExpr::Type aggr_type, AttrType attr_type, Column& col)
+RC finialize_aggregate_state(void *state, AggregateExpr::Type aggr_type, AttrType attr_type, Column &col)
 {
   RC rc = RC::SUCCESS;
-  if ( aggr_type == AggregateExpr::Type::SUM) {
+  if (aggr_type == AggregateExpr::Type::SUM) {
     if (attr_type == AttrType::INTS) {
       append_to_column<SumState<int>, int>(state, col);
     } else if (attr_type == AttrType::FLOATS) {
@@ -134,10 +202,31 @@ RC finialize_aggregate_state(void *state, AggregateExpr::Type aggr_type, AttrTyp
       append_to_column<AvgState<int>, float>(state, col);
     } else if (attr_type == AttrType::FLOATS) {
       append_to_column<AvgState<float>, float>(state, col);
+    }  // ========== 新增：MAX 完成逻辑 ==========
+    else if (aggr_type == AggregateExpr::Type::MAX) {
+      if (attr_type == AttrType::INTS) {
+        append_to_column<MaxState<int>, int>(state, col);
+      } else if (attr_type == AttrType::FLOATS) {
+        append_to_column<MaxState<float>, float>(state, col);
+      } else {
+        rc = RC::UNIMPLEMENTED;
+        LOG_WARN("unsupported aggregate value type for MAX");
+      }
+    }
+    // ========== 新增：MIN 完成逻辑 ==========
+    else if (aggr_type == AggregateExpr::Type::MIN) {
+      if (attr_type == AttrType::INTS) {
+        append_to_column<MinState<int>, int>(state, col);
+      } else if (attr_type == AttrType::FLOATS) {
+        append_to_column<MinState<float>, float>(state, col);
+      } else {
+        rc = RC::UNIMPLEMENTED;
+        LOG_WARN("unsupported aggregate value type for MIN");
+      }
     } else {
       rc = RC::UNIMPLEMENTED;
       LOG_WARN("unsupported aggregate value type");
-    }// 
+    }  //
   } else {
     rc = RC::UNIMPLEMENTED;
     LOG_WARN("unsupported aggregator type");
@@ -149,11 +238,11 @@ template <class STATE, typename T>
 void update_aggregate_state(void *state, const Column &column)
 {
   STATE *state_ptr = reinterpret_cast<STATE *>(state);
-  T *    data      = (T *)column.data();
+  T     *data      = (T *)column.data();
   state_ptr->update(data, column.count());
 }
 
-RC aggregate_state_update_by_column(void *state, AggregateExpr::Type aggr_type, AttrType attr_type, Column& col)
+RC aggregate_state_update_by_column(void *state, AggregateExpr::Type aggr_type, AttrType attr_type, Column &col)
 {
   RC rc = RC::SUCCESS;
   if (aggr_type == AggregateExpr::Type::SUM) {
@@ -172,6 +261,27 @@ RC aggregate_state_update_by_column(void *state, AggregateExpr::Type aggr_type, 
       update_aggregate_state<AvgState<int>, int>(state, col);
     } else if (attr_type == AttrType::FLOATS) {
       update_aggregate_state<AvgState<float>, float>(state, col);
+    }  // ========== 新增：MAX 列更新逻辑 ==========
+    else if (aggr_type == AggregateExpr::Type::MAX) {
+      if (attr_type == AttrType::INTS) {
+        update_aggregate_state<MaxState<int>, int>(state, col);
+      } else if (attr_type == AttrType::FLOATS) {
+        update_aggregate_state<MaxState<float>, float>(state, col);
+      } else {
+        LOG_WARN("unsupported aggregate value type for MAX");
+        rc = RC::UNIMPLEMENTED;
+      }
+    }
+    // ========== 新增：MIN 列更新逻辑 ==========
+    else if (aggr_type == AggregateExpr::Type::MIN) {
+      if (attr_type == AttrType::INTS) {
+        update_aggregate_state<MinState<int>, int>(state, col);
+      } else if (attr_type == AttrType::FLOATS) {
+        update_aggregate_state<MinState<float>, float>(state, col);
+      } else {
+        LOG_WARN("unsupported aggregate value type for MIN");
+        rc = RC::UNIMPLEMENTED;
+      }
     } else {
       LOG_WARN("unsupported aggregate value type");
       rc = RC::UNIMPLEMENTED;
@@ -190,3 +300,10 @@ template class CountState<int>;
 
 template class AvgState<int>;
 template class AvgState<float>;
+
+// ========== 新增：MAX/MIN 模板实例化 ==========
+template class MaxState<int>;
+template class MaxState<float>;
+
+template class MinState<int>;
+template class MinState<float>;

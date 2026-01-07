@@ -60,6 +60,52 @@ public:
   }
 };
 
+// ========== 新增：MaxState ==========
+template <class T>
+class MaxState
+{
+public:
+  MaxState() : value(0), has_value(false) {}
+  T    value;
+  bool has_value;
+  void update(const T *values, int size);
+  void update(const T &val)
+  {
+    if (!has_value || val > value) {
+      value     = val;
+      has_value = true;
+    }
+  }
+  template <class U>
+  U finalize()
+  {
+    return (U)value;
+  }
+};
+
+// ========== 新增：MinState ==========
+template <class T>
+class MinState
+{
+public:
+  MinState() : value(0), has_value(false) {}
+  T    value;
+  bool has_value;
+  void update(const T *values, int size);
+  void update(const T &val)
+  {
+    if (!has_value || val < value) {
+      value     = val;
+      has_value = true;
+    }
+  }
+  template <class U>
+  U finalize()
+  {
+    return (U)value;
+  }
+};
+
 void *create_aggregate_state(AggregateExpr::Type aggr_type, AttrType attr_type);
 
 RC aggregate_state_update_by_value(void *state, AggregateExpr::Type aggr_type, AttrType attr_type, const Value &val);
