@@ -25,39 +25,42 @@ InsertPhysicalOperator::InsertPhysicalOperator(Table *table, std::vector<std::ve
     : table_(table), values_(std::move(values))
 {}
 
-// 2. 修改 open 函数：实现原子性插入
+// 修改 open 函数：实现原子性插入
 RC InsertPhysicalOperator::open(Trx *trx)
 {
-  // 这里使用了 values_，如果头文件没定义，就会报你现在的错误
   std::vector<Record> records;
   records.resize(values_.size());
 
   RC rc = RC::SUCCESS;
-  for (size_t i = 0; i < values_.size(); ++i) {
+  for (int i = 0; i < values_.size(); ++i) {
     auto &rcd = records[i];
 
-    // 制作 Record
+    // 1. 尝试构建 Record
     rc = table_->make_record(static_cast<int>(values_[i].size()), values_[i].data(), rcd);
+
+    // [修复点 1] 如果构建 Record 失败（比如类型错误），也必须回滚之前插入的行！
     if (rc != RC::SUCCESS) {
       LOG_WARN("failed to make record. rc=%s", strrc(rc));
+
+      // 执行回滚：把 0 到 i-1 行的数据删掉
+      for (int j = i - 1; j >= 0; j--) {
+        trx->delete_record(table_, records[j]);
+      }
       return rc;
     }
 
-    // 插入 Record
+    // 2. 尝试插入 Record
     rc = trx->insert_record(table_, rcd);
-    if (rc != RC::SUCCESS) {
-      LOG_WARN("failed to insert record. rc=%s", strrc(rc));
 
-      // --- 回滚逻辑 ---
-      // 只要有一条失败，就把前面成功的全部删除
-      RC rc2 = RC::SUCCESS;
-      for (int j = (int)i - 1; j >= 0; j--) {
-        rc2 = trx->delete_record(table_, records[j]);
-        if (RC::SUCCESS != rc2) {
-          LOG_WARN("failed to rollback record. rc=%s", strrc(rc2));
-        }
+    // [修复点 2] 如果插入底层存储失败（比如主键冲突），回滚之前插入的行
+    if (rc != RC::SUCCESS) {
+      LOG_WARN("failed to insert record by transaction. rc=%s", strrc(rc));
+
+      // 执行回滚：把 0 到 i-1 行的数据删掉
+      for (int j = i - 1; j >= 0; j--) {
+        trx->delete_record(table_, records[j]);
       }
-      return rc;  // 返回错误，导致整个语句失败
+      return rc;
     }
   }
   return RC::SUCCESS;
