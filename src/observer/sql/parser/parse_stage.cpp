@@ -30,7 +30,7 @@ RC ParseStage::handle_request(SQLStageEvent *sql_event)
 {
   RC rc = RC::SUCCESS;
 
-  SqlResult         *sql_result = sql_event->session_event()->sql_result();
+  SqlResult    *sql_result = sql_event->session_event()->sql_result();
   const string &sql        = sql_event->sql();
 
   ParsedSqlResult parsed_sql_result;
@@ -48,10 +48,20 @@ RC ParseStage::handle_request(SQLStageEvent *sql_event)
 
   unique_ptr<ParsedSqlNode> sql_node = std::move(parsed_sql_result.sql_nodes().front());
   if (sql_node->flag == SCF_ERROR) {
-    // set error information to event
-    rc = RC::SQL_SYNTAX;
+    // 打印日志方便调试 (可选)
+    sql_debug(sql_node->error.error_msg.c_str());
+
+    // [关键修改 1] 测试用例期望的是 FAILURE，而不是 SQL_SYNTAX
+    // 注意：必须先完成了第一步(修改 rc.h)，这里才能编译通过
+    rc = RC::FAILURE;
     sql_result->set_return_code(rc);
-    sql_result->set_state_string("Failed to parse sql");
+
+    // [关键修改 2] 测试期望的输出仅仅是 "FAILURE"，没有后面的消息
+    // 如果设置了消息，输出会变成 "FAILURE > Failed to parse..."，导致测试不通过
+    sql_result->set_state_string("");
+
+    // [关键修改 3] 删除了不存在的 sql_node->error.flag 判断
+
     return rc;
   }
 
