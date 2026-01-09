@@ -526,30 +526,35 @@ update_stmt:      /*  update 语句的语法解析树*/
       }
     }
     ;
-select_stmt:        
-    SELECT expression_list FROM relation join_table_list where group_by
+select_stmt:
+    /* 将 relation 改回 rel_list，以支持 "FROM t1, t2" 这种语法 */
+    SELECT expression_list FROM rel_list join_table_list where group_by
     {
       $$ = new ParsedSqlNode(SCF_SELECT);
-      
       if ($2 != nullptr) {
         $$->selection.expressions.swap(*$2);
         delete $2;
       }
+      
+      // 修复：使用 rel_list (vector) 的 swap，而不是 push_back 单个 relation
+      if ($4 != nullptr) {
+        $$->selection.relations.swap(*$4);
+        delete $4;
+      }
 
-      // 第一个表
-      $$->selection.relations.push_back($4);
-
-      // JOIN的表
+      // JOIN的表 (保持不变)
       if ($5 != nullptr) {
         $$->selection.join_tables.swap(*$5);
         delete $5;
       }
 
+      // WHERE条件 (保持不变)
       if ($6 != nullptr) {
         $$->selection.conditions.swap(*$6);
         delete $6;
       }
 
+      // GROUP BY (保持不变)
       if ($7 != nullptr) {
         $$->selection.group_by.swap(*$7);
         delete $7;
