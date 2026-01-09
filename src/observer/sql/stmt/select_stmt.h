@@ -39,8 +39,12 @@ public:
   static RC create(Db *db, SelectSqlNode &select_sql, Stmt *&stmt);
 
 public:
+  // 提供 const 和非 const 两个版本
   const vector<Table *> &tables() const { return tables_; }
-  FilterStmt            *filter_stmt() const { return filter_stmt_; }
+  vector<Table *>       &tables() { return tables_; }  // 非 const 版本
+
+  FilterStmt                 *filter_stmt() const { return filter_stmt_; }
+  const vector<FilterStmt *> &join_filter_stmts() const { return join_filter_stmts_; }
 
   vector<unique_ptr<Expression>> &query_expressions() { return query_expressions_; }
   vector<unique_ptr<Expression>> &group_by() { return group_by_; }
@@ -49,5 +53,7 @@ private:
   vector<unique_ptr<Expression>> query_expressions_;
   vector<Table *>                tables_;
   FilterStmt                    *filter_stmt_ = nullptr;
+  // 改为向量，按顺序存储每一层 Join 的条件
+  vector<FilterStmt *>           join_filter_stmts_;
   vector<unique_ptr<Expression>> group_by_;
 };

@@ -377,7 +377,7 @@ class MiniObClient:
     def __init__(self, *,
                  server_port: int=-1,
                  server_socket: str='',
-                 time_limit:int = 10,
+                 time_limit:int = 60,
                  logger:logging.Logger=None):
         if (server_port < 0 or server_port > 65535) and server_socket is None:
             raise(Exception("Invalid server port: " + str(server_port)))

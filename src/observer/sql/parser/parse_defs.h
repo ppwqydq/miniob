@@ -76,6 +76,16 @@ struct ConditionSqlNode
 };
 
 /**
+ * @brief 描述一个JOIN表的信息
+ * @ingroup SQLParser
+ */
+struct JoinTableSqlNode
+{
+  string                   relation_name;  ///< JOIN的表名
+  vector<ConditionSqlNode> conditions;     ///< ON条件列表
+};
+
+/**
  * @brief 描述一个select语句
  * @ingroup SQLParser
  * @details 一个正常的select语句描述起来比这个要复杂很多，这里做了简化。
@@ -89,9 +99,10 @@ struct ConditionSqlNode
 struct SelectSqlNode
 {
   vector<unique_ptr<Expression>> expressions;  ///< 查询的表达式
-  vector<string>                 relations;    ///< 查询的表
-  vector<ConditionSqlNode>       conditions;   ///< 查询条件，使用AND串联起来多个条件
-  vector<unique_ptr<Expression>> group_by;     ///< group by clause
+  vector<string>                 relations;    ///< 查询的表（第一个FROM的表）
+  vector<JoinTableSqlNode>       join_tables;  ///< 新增：JOIN的表列表
+  vector<ConditionSqlNode>       conditions;   ///< WHERE查询条件
+  vector<unique_ptr<Expression>> group_by;     ///
 };
 
 /**

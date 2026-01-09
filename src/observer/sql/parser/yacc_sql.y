@@ -102,6 +102,8 @@ UnboundAggregateExpr *create_aggregate_expression(const char *aggregate_name,
         AND
         SET
         ON
+        INNER
+        JOIN
         LOAD
         DATA
         INFILE
@@ -141,6 +143,8 @@ UnboundAggregateExpr *create_aggregate_expression(const char *aggregate_name,
   char *                                     cstring;
   int                                        number;
   float                                      floats;
+  JoinTableSqlNode *                     join_table;      // 新增
+  vector<JoinTableSqlNode> *             join_table_list; // 新增
 }
 
 %destructor { delete $$; } <condition>
@@ -179,6 +183,8 @@ UnboundAggregateExpr *create_aggregate_expression(const char *aggregate_name,
 %type <key_list>            primary_key
 %type <key_list>            attr_list
 %type <relation_list>       rel_list
+%type <join_table>          join_table
+%type <join_table_list>     join_table_list
 %type <expression>          expression
 %type <expression>          aggregate_expression
 %type <expression_list>     expression_list
@@ -520,29 +526,57 @@ update_stmt:      /*  update 语句的语法解析树*/
       }
     }
     ;
-select_stmt:        /*  select 语句的语法解析树*/
-    SELECT expression_list FROM rel_list where group_by
+select_stmt:        
+    SELECT expression_list FROM relation join_table_list where group_by
     {
       $$ = new ParsedSqlNode(SCF_SELECT);
+      
       if ($2 != nullptr) {
         $$->selection.expressions.swap(*$2);
         delete $2;
       }
 
-      if ($4 != nullptr) {
-        $$->selection.relations.swap(*$4);
-        delete $4;
-      }
+      // 第一个表
+      $$->selection.relations.push_back($4);
 
+      // JOIN的表
       if ($5 != nullptr) {
-        $$->selection.conditions.swap(*$5);
+        $$->selection.join_tables.swap(*$5);
         delete $5;
       }
 
       if ($6 != nullptr) {
-        $$->selection.group_by.swap(*$6);
+        $$->selection.conditions.swap(*$6);
         delete $6;
       }
+
+      if ($7 != nullptr) {
+        $$->selection.group_by.swap(*$7);
+        delete $7;
+      }
+    }
+    ;
+
+join_table_list:
+    /* empty */
+    {
+      $$ = nullptr;
+    }
+    | join_table_list INNER JOIN relation ON condition_list
+    {
+      if ($1 != nullptr) {
+        $$ = $1;
+      } else {
+        $$ = new vector<JoinTableSqlNode>;
+      }
+      
+      JoinTableSqlNode join_node;
+      join_node.relation_name = $4;
+      if ($6 != nullptr) {
+        join_node.conditions.swap(*$6);
+        delete $6;
+      }
+      $$->emplace_back(std::move(join_node));
     }
     ;
 calc_stmt:
